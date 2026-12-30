@@ -9,7 +9,7 @@ spring:
     username: ${DB_USERNAME:db_user}
     password: ${DB_PASSWORD:db_pass}
 
-capacity-service:
+bootcamp-service:
   base-url: ${BOOTCAMP_BASE_URL:http://localhost:8083}
   timeout: 5s
 
@@ -24,7 +24,7 @@ resilience4j:
         wait-duration-in-open-state: 25s
         permitted-number-of-calls-in-half-open-state: 3
         ignore-exceptions:
-          - com.reactive.bootcamp.domain.exceptions.BusinessException
+          - com.reactive.bootcamp.person.domain.exceptions.BusinessException
   bulkhead:
     instances:
       bootcamp:
