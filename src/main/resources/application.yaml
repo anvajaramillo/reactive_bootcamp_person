@@ -1,0 +1,41 @@
+server:
+  port: ${SERVER_PORT:8084}
+
+spring:
+  application:
+    name: person
+  r2dbc:
+    url: ${DB_URL:db_url}
+    username: ${DB_USERNAME:db_user}
+    password: ${DB_PASSWORD:db_pass}
+
+capacity-service:
+  base-url: ${BOOTCAMP_BASE_URL:http://localhost:8083}
+  timeout: 5s
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      bootcamp:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 25s
+        permitted-number-of-calls-in-half-open-state: 3
+        ignore-exceptions:
+          - com.reactive.bootcamp.domain.exceptions.BusinessException
+  bulkhead:
+    instances:
+      bootcamp:
+        max-concurrent-calls: 10
+        max-wait-duration: 0
+  retry:
+    instances:
+      bootcamp:
+        max-attempts: 3
+        wait-duration: 500ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        retry-exceptions:
+          - org.springframework.web.reactive.function.client.WebClientRequestException
