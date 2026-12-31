@@ -1,5 +1,7 @@
 package com.reactive.bootcamp.person.infrastructure.adapters.persistenceadapter.entity.builder;
 
+import com.reactive.bootcamp.person.infrastructure.adapters.persistenceadapter.entity.PersonBootcampEntity;
+
 public class PersonBootcampEntityBuilder {
 
     private Long id = 1L;

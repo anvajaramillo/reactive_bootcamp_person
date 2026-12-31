@@ -3,9 +3,12 @@ package com.reactive.bootcamp.person.infrastructure.adapters.persistenceadapter;
 import com.reactive.bootcamp.person.domain.enums.TechnicalMessage;
 import com.reactive.bootcamp.person.domain.exceptions.BusinessException;
 import com.reactive.bootcamp.person.domain.exceptions.TechnicalException;
+import com.reactive.bootcamp.person.domain.model.BootcampPeople;
+import com.reactive.bootcamp.person.domain.model.Person;
 import com.reactive.bootcamp.person.domain.model.PersonBootcamps;
-import com.reactive.bootcamp.person.infrastructure.adapters.persistenceadapter.entity.builder.PersonBootcampEntity;
-import com.reactive.bootcamp.person.infrastructure.adapters.persistenceadapter.entity.builder.PersonEntity;
+import com.reactive.bootcamp.person.infrastructure.adapters.persistenceadapter.entity.BootcampPersonDetailEntity;
+import com.reactive.bootcamp.person.infrastructure.adapters.persistenceadapter.entity.PersonBootcampEntity;
+import com.reactive.bootcamp.person.infrastructure.adapters.persistenceadapter.entity.PersonEntity;
 import com.reactive.bootcamp.person.infrastructure.adapters.persistenceadapter.mapper.PersonBootcampEntityMapper;
 import com.reactive.bootcamp.person.infrastructure.adapters.persistenceadapter.mapper.PersonEntityMapper;
 import com.reactive.bootcamp.person.infrastructure.adapters.persistenceadapter.repository.PersonBootcampRepository;
@@ -17,6 +20,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.reactivestreams.Publisher;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DuplicateKeyException;
 import reactor.core.publisher.Flux;
@@ -24,9 +28,12 @@ import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
 import java.util.List;
+import java.util.Set;
 
+import static com.reactive.bootcamp.person.domain.model.builder.BootcampPeopleBuilder.aBootcampPeople;
 import static com.reactive.bootcamp.person.domain.model.builder.PersonBootcampsBuilder.aPersonBootcamps;
 import static com.reactive.bootcamp.person.domain.model.builder.PersonBuilder.aPerson;
+import static com.reactive.bootcamp.person.infrastructure.adapters.persistenceadapter.entity.builder.BootcampPersonDetailEntityBuilder.aBootcampPersonDetailEntity;
 import static com.reactive.bootcamp.person.infrastructure.adapters.persistenceadapter.entity.builder.PersonBootcampEntityBuilder.aPersonBootcampEntity;
 import static com.reactive.bootcamp.person.infrastructure.adapters.persistenceadapter.entity.builder.PersonEntityBuilder.aPersonEntity;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -59,6 +66,28 @@ class PersonBootcampAdapterTest {
     private static final PersonBootcampEntity OTHER_SAVED_RELATION = aPersonBootcampEntity()
             .withId(2L)
             .withBootcampId(2L)
+            .build();
+    private static final Set<Long> BOOTCAMP_IDS = Set.of(1L, 2L);
+    private static final Person ANA = aPerson().build();
+    private static final Person LUIS = aPerson().withId(2L).withName("Luis").withEmail("luis@mail.com").build();
+    private static final BootcampPersonDetailEntity ANA_IN_BOOTCAMP = aBootcampPersonDetailEntity().build();
+    private static final BootcampPersonDetailEntity LUIS_IN_BOOTCAMP = aBootcampPersonDetailEntity()
+            .withPersonId(2L)
+            .withName("Luis")
+            .withEmail("luis@mail.com")
+            .build();
+    private static final BootcampPersonDetailEntity LUIS_IN_OTHER_BOOTCAMP = aBootcampPersonDetailEntity()
+            .withBootcampId(2L)
+            .withPersonId(2L)
+            .withName("Luis")
+            .withEmail("luis@mail.com")
+            .build();
+    private static final BootcampPeople BOOTCAMP_PEOPLE = aBootcampPeople()
+            .withPeople(List.of(ANA, LUIS))
+            .build();
+    private static final BootcampPeople OTHER_BOOTCAMP_PEOPLE = aBootcampPeople()
+            .withBootcampId(2L)
+            .withPeople(List.of(LUIS))
             .build();
     private static final DuplicateKeyException DUPLICATED_EMAIL = new DuplicateKeyException("person_unique");
     private static final DataAccessResourceFailureException DATABASE_ERROR =
@@ -128,7 +157,7 @@ class PersonBootcampAdapterTest {
     void shouldReturnTechnicalExceptionWithoutSavingRelationsWhenSavePersonFails() {
         mockSavePerson(Mono.error(DATABASE_ERROR));
 
-        verifyTechnicalError();
+        verifyTechnicalError(personBootcampAdapter.save(NEW_PERSON_BOOTCAMPS));
 
         verifyNoInteractions(personBootcampRepository);
     }
@@ -138,7 +167,25 @@ class PersonBootcampAdapterTest {
         mockSavePerson(Mono.just(PERSON_ENTITY));
         mockSaveRelations(Flux.error(DATABASE_ERROR));
 
-        verifyTechnicalError();
+        verifyTechnicalError(personBootcampAdapter.save(NEW_PERSON_BOOTCAMPS));
+    }
+
+    @Test
+    void shouldReturnPeopleGroupedByBootcamp() {
+        when(personBootcampRepository.findPeopleByBootcampIds(BOOTCAMP_IDS))
+                .thenReturn(Flux.just(ANA_IN_BOOTCAMP, LUIS_IN_OTHER_BOOTCAMP, LUIS_IN_BOOTCAMP));
+
+        StepVerifier.create(personBootcampAdapter.findPeopleByBootcampIds(BOOTCAMP_IDS).collectList())
+                .assertNext(bootcampPeople -> assertThat(bootcampPeople)
+                        .containsExactlyInAnyOrder(BOOTCAMP_PEOPLE, OTHER_BOOTCAMP_PEOPLE))
+                .verifyComplete();
+    }
+
+    @Test
+    void shouldReturnTechnicalExceptionWhenFindPeopleFails() {
+        when(personBootcampRepository.findPeopleByBootcampIds(BOOTCAMP_IDS)).thenReturn(Flux.error(DATABASE_ERROR));
+
+        verifyTechnicalError(personBootcampAdapter.findPeopleByBootcampIds(BOOTCAMP_IDS));
     }
 
     private void mockSavePerson(Mono<PersonEntity> result) {
@@ -149,8 +196,8 @@ class PersonBootcampAdapterTest {
         when(personBootcampRepository.saveAll(anyIterable())).thenReturn(result);
     }
 
-    private void verifyTechnicalError() {
-        StepVerifier.create(personBootcampAdapter.save(NEW_PERSON_BOOTCAMPS))
+    private void verifyTechnicalError(Publisher<?> result) {
+        StepVerifier.create(result)
                 .expectErrorSatisfies(error -> {
                     TechnicalException exception = assertInstanceOf(TechnicalException.class, error);
                     assertEquals(TechnicalMessage.INTERNAL_ERROR, exception.getTechnicalMessage());

@@ -8,6 +8,7 @@ import com.reactive.bootcamp.person.domain.model.Person;
 import com.reactive.bootcamp.person.domain.model.PersonBootcamps;
 import com.reactive.bootcamp.person.domain.spi.BootcampGateway;
 import com.reactive.bootcamp.person.domain.spi.PersonBootcampsPersistencePort;
+import com.reactive.bootcamp.person.domain.spi.ReportGateway;
 import lombok.RequiredArgsConstructor;
 import reactor.core.publisher.Mono;
 
@@ -31,6 +32,7 @@ public class PersonBootcampsUseCase implements PersonBootcampsServicePort {
 
     private final PersonBootcampsPersistencePort personBootcampsPersistencePort;
     private final BootcampGateway bootcampGateway;
+    private final ReportGateway reportGateway;
 
     @Override
     public Mono<PersonBootcamps> registerPersonBootcamps(PersonBootcamps personBootcamps) {
@@ -39,7 +41,8 @@ public class PersonBootcampsUseCase implements PersonBootcampsServicePort {
                 .flatMap(this::findBootcamps)
                 .doOnNext(this::validateNoOverlap)
                 .map(bootcamps -> normalizeEmail(personBootcamps))
-                .flatMap(personBootcampsPersistencePort::save);
+                .flatMap(personBootcampsPersistencePort::save)
+                .flatMap(this::sendReport);
     }
 
     private Mono<List<Bootcamp>> findBootcamps(Set<Long> bootcampIds) {
@@ -78,5 +81,12 @@ public class PersonBootcampsUseCase implements PersonBootcampsServicePort {
         Person person = personBootcamps.person();
 
         return aPersonBootcamps(personBootcamps, aPerson(person, person.email().toLowerCase(Locale.ROOT)));
+    }
+
+    private Mono<PersonBootcamps> sendReport(PersonBootcamps personBootcamps) {
+        return Mono.fromRunnable(() -> reportGateway.sendBootcampPeople(
+                        personBootcampsPersistencePort.findPeopleByBootcampIds(personBootcamps.bootcampIds())))
+                .onErrorComplete()
+                .thenReturn(personBootcamps);
     }
 }

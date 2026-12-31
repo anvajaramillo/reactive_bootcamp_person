@@ -4,10 +4,12 @@ import com.reactive.bootcamp.person.domain.enums.TechnicalMessage;
 import com.reactive.bootcamp.person.domain.exceptions.BusinessException;
 import com.reactive.bootcamp.person.domain.exceptions.TechnicalException;
 import com.reactive.bootcamp.person.domain.model.Bootcamp;
+import com.reactive.bootcamp.person.domain.model.BootcampPeople;
 import com.reactive.bootcamp.person.domain.model.Person;
 import com.reactive.bootcamp.person.domain.model.PersonBootcamps;
 import com.reactive.bootcamp.person.domain.spi.BootcampGateway;
 import com.reactive.bootcamp.person.domain.spi.PersonBootcampsPersistencePort;
+import com.reactive.bootcamp.person.domain.spi.ReportGateway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -16,15 +18,18 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
+import reactor.test.publisher.PublisherProbe;
 
 import java.time.LocalDate;
 import java.util.Set;
 
 import static com.reactive.bootcamp.person.domain.model.builder.BootcampBuilder.aBootcamp;
+import static com.reactive.bootcamp.person.domain.model.builder.BootcampPeopleBuilder.aBootcampPeople;
 import static com.reactive.bootcamp.person.domain.model.builder.PersonBootcampsBuilder.aPersonBootcamps;
 import static com.reactive.bootcamp.person.domain.model.builder.PersonBuilder.aPerson;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -38,6 +43,7 @@ class PersonBootcampsUseCaseTest {
     private static final Set<Long> BOOTCAMP_IDS = Set.of(1L, 2L);
     private static final Set<Long> MAX_BOOTCAMP_IDS = Set.of(1L, 2L, 3L, 4L, 5L);
     private static final Bootcamp BOOTCAMP = aBootcamp().build();
+    private static final Flux<BootcampPeople> BOOTCAMP_PEOPLE = Flux.just(aBootcampPeople().build());
     private static final Bootcamp CONSECUTIVE_BOOTCAMP = aBootcamp()
             .withId(2L)
             .withLaunchDate(LocalDate.of(2027, 2, 11))
@@ -79,6 +85,9 @@ class PersonBootcampsUseCaseTest {
 
     @Mock
     private BootcampGateway bootcampGateway;
+
+    @Mock
+    private ReportGateway reportGateway;
 
     @InjectMocks
     private PersonBootcampsUseCase personBootcampsUseCase;
@@ -165,6 +174,48 @@ class PersonBootcampsUseCaseTest {
         StepVerifier.create(personBootcampsUseCase.registerPersonBootcamps(NEW_PERSON_BOOTCAMPS))
                 .expectErrorMatches(error -> error == DUPLICATED_EMAIL)
                 .verify();
+    }
+
+    @Test
+    void shouldSendBootcampPeopleWithoutRunningTheQueryWhenPersonIsRegistered() {
+        PublisherProbe<BootcampPeople> peopleQuery = PublisherProbe.of(BOOTCAMP_PEOPLE);
+        Flux<BootcampPeople> bootcampPeople = peopleQuery.flux();
+        mockBootcamps(BOOTCAMP, CONSECUTIVE_BOOTCAMP);
+        when(personBootcampsPersistencePort.save(NEW_PERSON_BOOTCAMPS)).thenReturn(Mono.just(SAVED_PERSON_BOOTCAMPS));
+        when(personBootcampsPersistencePort.findPeopleByBootcampIds(BOOTCAMP_IDS)).thenReturn(bootcampPeople);
+
+        StepVerifier.create(personBootcampsUseCase.registerPersonBootcamps(NEW_PERSON_BOOTCAMPS))
+                .expectNext(SAVED_PERSON_BOOTCAMPS)
+                .verifyComplete();
+
+        verify(reportGateway, times(1)).sendBootcampPeople(bootcampPeople);
+        peopleQuery.assertWasNotSubscribed();
+    }
+
+    @Test
+    void shouldReturnSavedPersonWhenBootcampPeopleCannotBeSent() {
+        mockBootcamps(BOOTCAMP, CONSECUTIVE_BOOTCAMP);
+        when(personBootcampsPersistencePort.save(NEW_PERSON_BOOTCAMPS)).thenReturn(Mono.just(SAVED_PERSON_BOOTCAMPS));
+        when(personBootcampsPersistencePort.findPeopleByBootcampIds(BOOTCAMP_IDS)).thenReturn(BOOTCAMP_PEOPLE);
+        doThrow(TECHNICAL_ERROR).when(reportGateway).sendBootcampPeople(BOOTCAMP_PEOPLE);
+
+        StepVerifier.create(personBootcampsUseCase.registerPersonBootcamps(NEW_PERSON_BOOTCAMPS))
+                .expectNext(SAVED_PERSON_BOOTCAMPS)
+                .verifyComplete();
+
+        verify(reportGateway, times(1)).sendBootcampPeople(BOOTCAMP_PEOPLE);
+    }
+
+    @Test
+    void shouldNotSendBootcampPeopleWhenPersonCannotBeSaved() {
+        mockBootcamps(BOOTCAMP, CONSECUTIVE_BOOTCAMP);
+        when(personBootcampsPersistencePort.save(NEW_PERSON_BOOTCAMPS)).thenReturn(Mono.error(DUPLICATED_EMAIL));
+
+        StepVerifier.create(personBootcampsUseCase.registerPersonBootcamps(NEW_PERSON_BOOTCAMPS))
+                .expectErrorMatches(error -> error == DUPLICATED_EMAIL)
+                .verify();
+
+        verifyNoInteractions(reportGateway);
     }
 
     private void mockBootcamps(Bootcamp... bootcamps) {

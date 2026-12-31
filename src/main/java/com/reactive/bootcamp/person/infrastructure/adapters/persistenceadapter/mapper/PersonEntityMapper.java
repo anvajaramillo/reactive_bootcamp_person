@@ -1,7 +1,7 @@
 package com.reactive.bootcamp.person.infrastructure.adapters.persistenceadapter.mapper;
 
 import com.reactive.bootcamp.person.domain.model.Person;
-import com.reactive.bootcamp.person.infrastructure.adapters.persistenceadapter.entity.builder.PersonEntity;
+import com.reactive.bootcamp.person.infrastructure.adapters.persistenceadapter.entity.PersonEntity;
 import org.mapstruct.Mapper;
 
 @Mapper(componentModel = "spring")
